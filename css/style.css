@@ -284,10 +284,12 @@ footer {
 footer h2 {
     font-family: "Montella";
 
-    padding-bottom: 2em;
+    font-size: 40px;
+
+    padding-bottom: 20px;
 }
 
-@media screen and (min-width: 1100px) {
+@media screen and (min-width: 1200px) {
     .ervaring-grid {
         flex-direction: row;
     }
