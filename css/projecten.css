@@ -254,7 +254,7 @@ main > ul:nth-of-type(2) p {
 .mockup .mockupimg {
     all: unset;
 
-    height: 400px;
+    height: 200px;
     width: auto;
 }
 
@@ -296,6 +296,12 @@ footer p {
     .storyboard {
         gap: 3em;
     }
+
+    .mockup .mockupimg {
+        height: 400px;
+    }
+
+
 
 }
 
