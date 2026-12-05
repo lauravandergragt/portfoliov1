@@ -1,147 +1,176 @@
-// Selecteer de relevante elementen
-const buttons = document.querySelectorAll('.widget-option');
-const slides = document.querySelectorAll('.project-slide');
-let currentIndex = 0;  // Hou bij welk project momenteel zichtbaar is
+(() => {
+    'use strict';
 
-// function scrollToSlide(index) {
-//     const activeSlides = Array.from(slides).filter(slide => slide.classList.contains('active'));
-//     if (activeSlides.length > 0) {
-//         // Zorg ervoor dat de scroll alleen binnen de slider plaatsvindt
-//         const targetSlide = activeSlides[index % activeSlides.length];
+    const root = document.documentElement;
+    const reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const STORAGE_KEY = 'laura-portfolio-motion';
 
-//         // Scroll naar de gewenste slide binnen de slider zonder de pagina te beïnvloeden
-//         targetSlide.scrollIntoView({
-//             behavior: 'smooth',
-//             block: 'nearest', // Zorgt ervoor dat de slide goed gepositioneerd wordt zonder te scrollen
-//             inline: 'start'   // Zorgt ervoor dat de slide aan het begin van de container komt
-//         });
-//     }
-// }
+    /* ----------------------------------------------------------------------
+       Hulpfuncties
+       ---------------------------------------------------------------------- */
+    const readPreference = () => {
+        try { return window.localStorage.getItem(STORAGE_KEY); } catch (error) { return null; }
+    };
 
-function scrollToSlide(index) {
-    const activeSlides = Array.from(slides).filter(slide => slide.classList.contains('active'));
-    if (activeSlides.length === 0) return;
+    const writePreference = (value) => {
+        try { window.localStorage.setItem(STORAGE_KEY, value); } catch (error) { /* opslag niet beschikbaar */ }
+    };
 
-    const targetSlide = activeSlides[index % activeSlides.length];
-    const container = targetSlide.parentElement; // De slider container
+    const motionAllowed = () => !reduceMotionQuery.matches && root.dataset.motion !== 'paused';
 
-    container.scrollTo({
-        left: targetSlide.offsetLeft,
-        behavior: 'smooth'
-    });
-}
+    /* ----------------------------------------------------------------------
+       Scroll-reveals
+       ---------------------------------------------------------------------- */
+    const revealItems = Array.from(document.querySelectorAll('[data-reveal]'));
+    let observer = null;
 
-// Functie voor het toepassen van filters
-function applyFilter(filter) {
-    // Verwijder de 'selected' klasse van alle knoppen
-    buttons.forEach(btn => btn.classList.remove('selected'));
+    const showItem = (item) => item.classList.add('is-visible');
 
-    // Voeg de 'selected' klasse toe aan de geklikte knop
-    const selectedButton = document.querySelector(`.widget-option[data-filter="${filter}"]`);
-    selectedButton.classList.add('selected');
+    const showAll = () => {
+        if (observer) observer.disconnect();
+        revealItems.forEach(showItem);
+    };
 
-    // Pas de zichtbare slides aan op basis van het filter
-    slides.forEach(slide => {
-        const category = slide.getAttribute('data-category');
-        if (filter === 'all' || category === filter) {
-            slide.classList.add('active');  // Toon de slide
-            slide.style.display = 'flex';   // Zorg ervoor dat de slide zichtbaar is
+    const setupReveal = () => {
+        if (!motionAllowed() || !('IntersectionObserver' in window)) {
+            showAll();
+            return;
+        }
+
+        observer = new IntersectionObserver((entries) => {
+            entries
+                .filter((entry) => entry.isIntersecting)
+                .forEach((entry, index) => {
+                    // Lichte stagger voor items die tegelijk in beeld komen
+                    entry.target.style.setProperty('--reveal-delay', `${Math.min(index, 5) * 90}ms`);
+                    showItem(entry.target);
+                    observer.unobserve(entry.target);
+                });
+        }, { rootMargin: '0px 0px -8% 0px', threshold: 0 });
+
+        revealItems.forEach((item) => {
+            if (!item.classList.contains('is-visible')) observer.observe(item);
+        });
+    };
+
+    /* ----------------------------------------------------------------------
+       Pauzeknop voor animaties
+       ---------------------------------------------------------------------- */
+    const motionToggle = document.querySelector('.motion-toggle');
+
+    const applyMotion = (paused) => {
+        root.dataset.motion = paused ? 'paused' : 'full';
+        if (motionToggle) motionToggle.setAttribute('aria-pressed', String(paused));
+        if (paused) showAll();
+    };
+
+    applyMotion(readPreference() === 'paused');
+
+    if (motionToggle) {
+        motionToggle.addEventListener('click', () => {
+            const paused = root.dataset.motion !== 'paused';
+            applyMotion(paused);
+            writePreference(paused ? 'paused' : 'full');
+        });
+    }
+
+    const onReduceChange = () => { if (reduceMotionQuery.matches) showAll(); };
+    if (reduceMotionQuery.addEventListener) {
+        reduceMotionQuery.addEventListener('change', onReduceChange);
+    } else if (reduceMotionQuery.addListener) {
+        reduceMotionQuery.addListener(onReduceChange);
+    }
+
+    setupReveal();
+
+    /* ----------------------------------------------------------------------
+       Projectslider en filter (alleen op de homepage aanwezig)
+       ---------------------------------------------------------------------- */
+    const slider = document.getElementById('project-slider');
+
+    if (slider) {
+        const slides = Array.from(slider.querySelectorAll('.project-slide'));
+        const prevButton = document.querySelector('.slider-prev');
+        const nextButton = document.querySelector('.slider-next');
+        const filterInputs = Array.from(document.querySelectorAll('input[name="filter"]'));
+        const status = document.getElementById('filter-status');
+
+        const setDisabled = (button, disabled) => {
+            if (button) button.setAttribute('aria-disabled', String(disabled));
+        };
+
+        const stepSize = () => {
+            const first = slides.find((slide) => !slide.hidden);
+            if (!first) return slider.clientWidth;
+            const gap = parseFloat(window.getComputedStyle(slider).columnGap) || 0;
+            return first.getBoundingClientRect().width + gap;
+        };
+
+        const updateButtons = () => {
+            const maxScroll = slider.scrollWidth - slider.clientWidth;
+            setDisabled(prevButton, slider.scrollLeft <= 2);
+            setDisabled(nextButton, slider.scrollLeft >= maxScroll - 2);
+        };
+
+        const scrollSlider = (direction) => {
+            slider.scrollBy({
+                left: direction * stepSize(),
+                behavior: motionAllowed() ? 'smooth' : 'auto'
+            });
+        };
+
+        if (prevButton) {
+            prevButton.addEventListener('click', () => {
+                if (prevButton.getAttribute('aria-disabled') !== 'true') scrollSlider(-1);
+            });
+        }
+
+        if (nextButton) {
+            nextButton.addEventListener('click', () => {
+                if (nextButton.getAttribute('aria-disabled') !== 'true') scrollSlider(1);
+            });
+        }
+
+        let ticking = false;
+        slider.addEventListener('scroll', () => {
+            if (ticking) return;
+            ticking = true;
+            window.requestAnimationFrame(() => {
+                updateButtons();
+                ticking = false;
+            });
+        }, { passive: true });
+
+        if ('ResizeObserver' in window) {
+            new ResizeObserver(updateButtons).observe(slider);
         } else {
-            slide.classList.remove('active');  // Verberg de slide
-            slide.style.display = 'none';      // Verberg de slide
+            window.addEventListener('resize', updateButtons);
         }
-    });
 
-    // Scroll alleen naar de eerste zichtbare slide nadat het filter is toegepast
-    scrollToSlide(0);
+        // Filter: native radioknoppen, pijltjestoetsen werken vanzelf
+        const applyFilter = (input) => {
+            const filter = input.value;
+            let count = 0;
 
-    // Controleer of er maar één actief project is en het filter 'ux' is
-    const activeSlides = Array.from(slides).filter(slide => slide.classList.contains('active'));
-    if (activeSlides.length === 1) {
-        prevButton.style.display = 'none';
-        nextButton.style.display = 'none';
-    } else {
-        prevButton.style.display = 'block';
-        nextButton.style.display = 'block';
+            slides.forEach((slide) => {
+                const show = filter === 'all' || slide.dataset.category === filter;
+                slide.hidden = !show;
+                if (show) count += 1;
+            });
+
+            slider.scrollTo({ left: 0, behavior: 'auto' });
+            updateButtons();
+
+            if (status) {
+                const label = filter === 'all' ? '' : ` voor ${input.nextElementSibling.textContent.trim()}`;
+                status.textContent = `${count} ${count === 1 ? 'project' : 'projecten'} getoond${label}.`;
+            }
+        };
+
+        filterInputs.forEach((input) => {
+            input.addEventListener('change', () => applyFilter(input));
+        });
+
+        updateButtons();
     }
-
-}
-
-// Functie voor het instellen van de projecten bij het laden
-function setInitialProjects() {
-    // Zorg ervoor dat we beginnen vanaf de bovenkant van de pagina als we de pagina herladen
-    if (window.scrollY === 0) {
-        window.scrollTo(0, 0);
-    }
-
-    // Standaard filter instellen
-    const defaultFilter = 'all';  // Of je kunt de laatst geselecteerde filter gebruiken
-    applyFilter(defaultFilter);
-}
-
-// Eventlistener voor de 'Volgende' knop
-const nextButton = document.querySelector('.next');
-nextButton.addEventListener('click', () => {
-    const activeSlides = Array.from(slides).filter(slide => slide.classList.contains('active'));
-    if (activeSlides.length > 0) {
-        currentIndex = (currentIndex + 1) % activeSlides.length;
-        scrollToSlide(currentIndex);
-        resetAutoSlide();
-    }
-});
-
-// Eventlistener voor de 'Vorige' knop
-const prevButton = document.querySelector('.prev');
-prevButton.addEventListener('click', () => {
-    const activeSlides = Array.from(slides).filter(slide => slide.classList.contains('active'));
-    if (activeSlides.length > 0) {
-        currentIndex = (currentIndex - 1 + activeSlides.length) % activeSlides.length;
-        scrollToSlide(currentIndex);
-        resetAutoSlide();
-    }
-});
-
-// Eventlistener voor de filterknoppen
-buttons.forEach(button => {
-    button.addEventListener('click', () => {
-        const filter = button.getAttribute('data-filter');
-        applyFilter(filter);
-        resetAutoSlide(); // Reset automatische overgang na filterkeuze
-    });
-});
-
-// Zet de initiële projecten bij het laden van de pagina
-window.addEventListener('load', setInitialProjects);
-
-// Als je scrollt, blijft de scrollpositie behouden
-window.addEventListener('scroll', () => {
-    // Het scrollen gebeurt automatisch, we hoeven geen extra actie te ondernemen
-});
-
-// Automatische overgang elke 5 seconden
-let autoSlideInterval = setInterval(() => {
-    const activeSlides = Array.from(slides).filter(slide => slide.classList.contains('active'));
-    if (activeSlides.length > 0) {
-        currentIndex = (currentIndex + 1) % activeSlides.length;
-        scrollToSlide(currentIndex);
-    }
-}, 8000); // 10 seconden
-
-// Reset de automatische overgang bij handmatige interactie
-function resetAutoSlide() {
-    clearInterval(autoSlideInterval);
-    autoSlideInterval = setInterval(() => {
-        const activeSlides = Array.from(slides).filter(slide => slide.classList.contains('active'));
-        if (activeSlides.length > 0) {
-            currentIndex = (currentIndex + 1) % activeSlides.length;
-            scrollToSlide(currentIndex);
-        }
-    }, 8000);
-}
-
-
-
-
-
-
-// Als er maar 1 project voor dit filter is 
+})();
